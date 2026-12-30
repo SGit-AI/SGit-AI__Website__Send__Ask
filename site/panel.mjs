@@ -5,8 +5,13 @@ import { WORDS } from './words.mjs'
 import { chat, keyInfo } from './openrouter.mjs'
 import { talk } from './talk.mjs'
 import { kept, drop, signIn, stop as stopSignIn } from './signin.mjs'
-/** The choices, and who gets the question: OpenRouter may use this provider alone, and only one that does not keep what is asked. */
-export const MODELS = [{ id: 'mistralai/mistral-5-flash', at: 'mistral', who: 'Mistral' }, { id: 'anthropic/claude-haiku-5.5', at: 'anthropic', who: 'Anthropic' }, { id: 'openai/gpt-6-luna', at: 'openai', who: 'OpenAI' }, { id: 'anthropic/claude-sonnet-5.6', at: 'anthropic', who: 'Anthropic' }]
+/** The choices, and who gets the question. OpenRouter may use this provider alone, and only a route of its list that keeps nothing (`zdr`). A change here is a release, after tools/models.py. */
+export const MODELS = [
+    { id: 'mistralai/mistral-5-flash', at: 'mistral', who: 'Mistral' },
+    { id: 'anthropic/claude-haiku-5.5', at: 'amazon-bedrock', who: 'Amazon' },
+    { id: 'openai/gpt-6-luna', at: 'openai', who: 'OpenAI' },
+    { id: 'anthropic/claude-sonnet-5.6', at: 'amazon-bedrock', who: 'Amazon' },
+]
 const MOST = 0.1, el = (tag, more = {}, ...inside) => { const e = Object.assign(document.createElement(tag), more); e.append(...inside.filter(x => x != null)); return e }, fill = (t, ...v) => t.replace(/\{\}/g, () => v.shift())
 const money = usd => usd > 0 && usd < 0.0001 ? '< $0.0001' : `$${usd.toFixed(usd < 0.1 ? 4 : 2)}`
 
@@ -15,15 +20,17 @@ export function panel({ lang, page, tools, ask, send, alive }) {
     const T = WORDS[lang], press = f => (...a) => alive() ? f(...a) : document.body.replaceChildren(), button = (className, textContent, f) => el('button', { type: 'button', className, textContent, onclick: press(f) })
     const log = el('div', { className: 'log', tabIndex: 0 }), foot = el('div', { className: 'foot' }), live = el('p', { className: 'vh' }), before = []; log.setAttribute('role', 'group'); log.setAttribute('aria-label', T.title); live.setAttribute('role', 'status'); document.body.replaceChildren(log, foot, live)
     let model = MODELS[0], busy = null, unfolded = false, outs = null, info = null, last = null; const say = t => { live.textContent = t }, p = (className, textContent) => el('p', { className, textContent })
-    const choose = () => { const s = el('select', { onchange: press(() => { model = MODELS[s.selectedIndex]; draw() }) }, ...MODELS.map(m => el('option', { textContent: `${m.id.split('/')[1]} (${m.who})`, selected: m === model }))); return el('label', { className: 'row' }, `${T.model} `, s) }
+    const choose = () => { const s = el('select', { onchange: press(() => { model = MODELS[s.selectedIndex]; info ? draw() : door(); document.querySelector('select').focus() }) }, ...MODELS.map(m => el('option', { textContent: `${m.id.split('/')[1]} (${m.who})`, selected: m === model }))); return el('label', { className: 'row' }, `${T.model} `, s) }
     const out = () => el('details', { className: 'what', ontoggle: e => { if (e.target.open) e.target.replaceChildren(el('summary', { textContent: T.out }), p('low', outs ? T.outs : T.none), ...outs ? [el('pre', { textContent: JSON.stringify(outs, null, 1) })] : []) } }, el('summary', { textContent: T.out }))
 
+    /** Who keeps what, by their own pages. */
+    const keeps = () => el('details', { className: 'who' }, el('summary', { textContent: T.whokeeps }), ...T.kept.map(t => p('low', fill(t, model.who))))
     /** Not signed in: what it is, what it costs, who gets it, and the button. */
     function door(said) {
         info = null; const wait = el('div', { className: 'row' }), go = button('go', T.signin, async () => {
             go.hidden = true; wait.replaceChildren(p('low', T.opened), button('pick', T.cancel, stopSignIn)); let ok, how; try { ok = await signIn() } catch (e) { how = T.fault[e.code] ?? T.fault.other } if (!alive()) return; if (ok) return check(); door(how ?? T.closed)
         })
-        foot.replaceChildren(button('pick', T.back, () => send({ back: 1 }))); log.replaceChildren(el('div', { className: 'box' }, el('h1', { textContent: T.title }), said && el('p', { className: 'said', textContent: said }) || null, p('', T.lead), choose(), p('low', T.keeps), go, wait)); if (said) say(said)
+        foot.replaceChildren(button('pick', T.back, () => send({ back: 1 }))); log.replaceChildren(el('div', { className: 'box' }, el('h1', { textContent: T.title }), said && el('p', { className: 'said', textContent: said }) || null, p('', T.lead), p('low', T.trial), choose(), p('low', T.keeps), keeps(), go, wait)); if (said) say(said)
     }
     /** What OpenRouter says about the key. One without a limit, or without an end, is dropped (cl-3.security-accountant, cl-1.security.semgrep). */
     async function check() {
@@ -34,13 +41,13 @@ export function panel({ lang, page, tools, ask, send, alive }) {
         const old = foot.querySelector('.ask input'); if (!info) return
         const box = old ?? el('input', { type: 'text', autocomplete: 'off', maxLength: 600, placeholder: T.box, enterKeyHint: 'send', onkeydown: e => { if (e.key === 'Enter' && !e.isComposing && !busy && alive()) { e.preventDefault(); question(box) } } }); box.setAttribute('aria-label', T.boxes); box.setAttribute('aria-describedby', 'line')
         const had = document.activeElement === old, act = button('go act', busy ? T.stop : T.ask, () => busy ? busy.abort() : question(box)), read = Object.assign(button('go read', T.read, () => last?.focus()), { hidden: !last || !!busy })
-        foot.replaceChildren(Object.assign(p('line', fill(T.line, model.who)), { id: 'line' }), el('div', { className: 'ask' }, box, act, read), el('details', { className: 'more', open: unfolded, ontoggle: e => { if (e.target.className === 'more') unfolded = e.target.open } }, el('summary', { textContent: `${model.id.split('/')[1]} · ${fill(T.left, (info.left ?? 0).toFixed(2))}` }), el('div', { className: 'box' }, choose(), p('low', `${fill(T.ends, new Date(info.ends).toLocaleString(lang === 'pt' ? 'pt-PT' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }))}`), out(), el('div', { className: 'row' }, button('pick', T.leave, leave), button('pick', T.back, () => send({ back: 1 })))))); if (had) box.focus()
+        foot.replaceChildren(Object.assign(p('line', fill(T.line, model.who)), { id: 'line' }), el('div', { className: 'ask' }, box, act, read), el('details', { className: 'more', open: unfolded, ontoggle: e => { if (e.target.className === 'more') unfolded = e.target.open } }, el('summary', { textContent: `${model.id.split('/')[1]} · ${fill(T.left, (info.left ?? 0).toFixed(2))}` }), el('div', { className: 'box' }, choose(), p('low', `${fill(T.ends, new Date(info.ends).toLocaleString(lang === 'pt' ? 'pt-PT' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }))}`), out(), keeps(), el('div', { className: 'row' }, button('pick', T.leave, leave), button('pick', T.back, () => send({ back: 1 })))))); if (had) box.focus()
     }
     const leave = () => { busy?.abort(); drop(); outs = null; last = null; before.length = 0; door() }
     async function question(box) {
         const q = box.value.trim(), key = kept(); if (!q) return box.focus(); if (!key) return door(T.fault.key); const asked = el('h2', { className: 'asked', textContent: q, tabIndex: -1 }), steps = el('ol', { className: 'steps' }), text = p('text', ''), mine = new AbortController(), used = model, read = new Set(), room = el('div', { className: 'box' }, steps, text)
         busy = mine; log.append(asked, room); draw(); asked.scrollIntoView({ block: 'start' }); say(T.working)
-        const r = await talk({ question: q, before, page, lang, tools, most: MOST, signal: mine.signal, chat: m => chat({ key, model: used.id, maxTokens: 1200, more: { provider: { only: [used.at], data_collection: 'deny' } }, ...m }), run: async c => { const x = await ask(c); if (c.name === 'docs.page' && 'came' in x) read.add(c.input.page); return x },
+        const r = await talk({ question: q, before, page, lang, tools, most: MOST, signal: mine.signal, chat: m => chat({ key, model: used.id, maxTokens: 1200, more: { provider: { only: [used.at], data_collection: 'deny', zdr: true } }, ...m }), run: async c => { const x = await ask(c); if (c.name === 'docs.page' && 'came' in x) read.add(c.input.page); return x },
             onOut: m => { outs = { to: `OpenRouter, ${used.who}`, model: used.id, messages: m, tools: tools.map(t => t.name) } }, onText: (_, all) => { text.textContent = all },
             onStep: c => { text.textContent = ''; const name = tools.find(t => t.name === c.name).about, li = el('li', { textContent: name }); steps.append(li); return x => { li.className = 'no' in x ? 'no' : 'ok'; li.replaceChildren(el('details', {}, el('summary', { textContent: name }), el('p', {}, `${T.asked}: `, el('code', { textContent: `${c.name} ${JSON.stringify(c.input)}` })), el('p', { textContent: `${T.came}: ${'no' in x ? T.no : JSON.stringify(x.came).slice(0, 1500)}` }))) } } })
         if (!alive() || busy !== mine) return; busy = null; text.textContent = r.text; const cost = r.known ? fill(T.cost, money(r.usd)) : r.usd > 0 ? fill(T.least, money(r.usd)) : T.unknown, more = r.end === 'done' ? null : r.end === 'looks' ? T.looks[r.kind] : r.end === 'fault' ? T.fault[r.fault?.code] ?? T.fault.other : r.end === 'cost' ? fill(T.end.cost, money(MOST)) : T.end[r.end]
