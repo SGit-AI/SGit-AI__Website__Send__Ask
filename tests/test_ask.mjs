@@ -22,7 +22,7 @@ async function open(at, pages = {}, { change = s => s, lang = 'en-GB' } = {}) {
     return { page, asked, context, ask: () => page.frames().find(f => f.url() === `${ASK}/`), end: () => context.close() }
 }
 /** The page `from` gives the frame a port and says hello, as Send will. Comes back with what the frame said on the port. */
-const greet = (from, { say = 'ask-port', to = ASK, ports = 1, hello = { hello: 1, lang: 'en' }, find = 'document.querySelector("iframe").contentWindow' } = {}) => from.evaluate(async ({ say, to, ports, hello, find }) => {
+const greet = (from, { say = 'ask-port', to = ASK, ports = 1, hello = { hello: 1, lang: 'en', page: '/send/', tools: [] }, find = 'document.querySelector("iframe").contentWindow' } = {}) => from.evaluate(async ({ say, to, ports, hello, find }) => {
     const c = Array.from({ length: ports }, () => new MessageChannel()), came = []; for (const x of c) x.port1.onmessage = e => came.push(e.data)
     eval(find).postMessage(say, to, c.map(x => x.port2)); for (const x of c) x.port1.postMessage(hello); await new Promise(r => setTimeout(r, 150)); return came
 }, { say, to, ports, hello, find })
@@ -32,12 +32,12 @@ test('opened by itself it says what it is, in the language of the browser, with 
     for (const [lang, h1, way] of [['en-GB', 'Ask Send', `${SEND}/`], ['pt-PT', 'Pergunta ao Send', `${SEND}/pt/`]]) { const v = await open(`${ASK}/`, {}, { lang }); assert.equal(await v.page.textContent('h1'), h1); assert.equal(await v.page.getAttribute('a', 'href'), way); assert.equal(await v.page.getAttribute('html', 'lang'), lang); await v.end() }
 })
 test('Send gives it a channel, and then it shows', async () => {
-    const v = await open(`${SEND}/`, { [`${SEND}/`]: frame(`${ASK}/`) }); assert.equal(await seen(v.ask()), ''); assert.deepEqual(await greet(v.page), ['ask-here']); assert.match(await seen(v.ask()), /nothing here yet/); await v.end()
+    const v = await open(`${SEND}/`, { [`${SEND}/`]: frame(`${ASK}/`) }); assert.equal(await seen(v.ask()), ''); assert.deepEqual(await greet(v.page), ['ask-here']); assert.match(await seen(v.ask()), /Ask in your own words/); await v.end()
 })
 test('before the handshake there is nothing: no element, nothing to focus, nothing to click', async () => {
     for (const at of [SEND, OTHER]) { const v = await open(`${at}/`, { [`${at}/`]: frame(`${ASK}/`) }), f = v.ask(); assert.deepEqual(await f.evaluate(() => [document.body.childElementCount + document.body.innerText.trim().length, document.querySelectorAll('a, button, input, [tabindex]').length, document.elementFromPoint(5, 5)?.tagName ?? 'HTML']), [0, 0, 'HTML'], at); await v.page.keyboard.press('Tab'); assert.equal(await f.evaluate(() => document.activeElement?.tagName), 'BODY', at); await v.end() }
 })
-test('a second channel is not taken', async () => { const v = await open(`${SEND}/`, { [`${SEND}/`]: frame(`${ASK}/`) }); await greet(v.page); assert.deepEqual(await greet(v.page, { hello: { hello: 1, lang: 'pt' } }), []); assert.match(await seen(v.ask()), /nothing here yet/); await v.end() })
+test('a second channel is not taken', async () => { const v = await open(`${SEND}/`, { [`${SEND}/`]: frame(`${ASK}/`) }); await greet(v.page); assert.deepEqual(await greet(v.page, { hello: { hello: 1, lang: 'pt', page: '/send/', tools: [] } }), []); assert.match(await seen(v.ask()), /Ask in your own words/); await v.end() })
 test('another word, no channel, or two: nothing', async () => { for (const how of [{ say: 'hello' }, { say: { 'ask-port': 1 } }, { ports: 0 }, { ports: 2 }]) { const v = await open(`${SEND}/`, { [`${SEND}/`]: frame(`${ASK}/`) }); assert.deepEqual(await greet(v.page, how), []); assert.equal(await seen(v.ask()), ''); await v.end() } })
 test('it never speaks first, and never by window, with anybody', async () => { for (const at of [SEND, OTHER]) { const v = await open(`${at}/`, { [`${at}/`]: frame(`${ASK}/`) }); await greet(v.page); assert.deepEqual(await v.page.evaluate(() => heard), [], at); await v.end() } })
 
@@ -68,3 +68,7 @@ test('no script from the page or from elsewhere, no request, no markup from a st
     }, OTHER)
     assert.deepEqual(r, { ran: false, fetch: 'refused', own: 'refused', html: 'refused', image: 'refused' }); assert.equal(v.asked.length, n); await v.end()
 })
+
+/* The deploy runs this file: the other two with it. */
+import './test_talk.mjs'
+import './test_panel.mjs'
