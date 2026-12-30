@@ -3,14 +3,14 @@
 import hashlib, json, re, sys
 from pathlib import Path
 SITE = Path(__file__).resolve().parent.parent / 'site'
-FILES = {'.nojekyll', '404.html', 'ask.css', 'ask.mjs', 'back.html', 'back.mjs', 'index.html', 'look.mjs', 'openrouter.mjs', 'panel.mjs', 'robots.txt', 'signin.mjs', 'talk.mjs', 'version.json', 'words.mjs'}
+FILES = {'.nojekyll', '404.html', 'ask.css', 'ask.mjs', 'back.html', 'back.mjs', 'index.html', 'look.mjs', 'openrouter.mjs', 'panel.mjs', 'robots.txt', 'routes.mjs', 'signin.mjs', 'talk.mjs', 'version.json', 'words.mjs'}
 POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
 ASKS = POLICY.replace("style-src 'self'", "style-src 'self'; connect-src https://openrouter.ai")          # the panel alone, and OpenRouter alone (cl-3.security-accountant, LL2)
 SCRIPT = {'index.html': 'ask.mjs', 'back.html': 'back.mjs', '404.html': None}
 ROUTER = '4efef6f74734e8d7c8248568475cfcb74b443236b25287107498cb94c6f2366d'          # openrouter.mjs v0.1.0 of llm.tool.sovereignweb.site, byte for byte
 # What only the named files may do, so that a reader knows where to look.
 NEVER = {r"""(?<!port\.)(?<!way\.)postMessage\((?!['"]ask-here|x\)|\{ id)""": ((), 'a message by window: it speaks on the channel alone'), r'innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b|Function\(|createPolicy': ((), 'markup or code from a string'),
-         r'localStorage|indexedDB|document\.cookie|\bcaches\b|console\.': ((), 'keeps or tells something'), r'sessionStorage': (('signin.mjs',), 'keeps something'), r'\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|\bimport\(': (('signin.mjs',), 'asks for something'),
+         r'localStorage|indexedDB|document\.cookie|\bcaches\b|console\.': ((), 'keeps or tells something'), r'sessionStorage': (('signin.mjs',), 'keeps something'), r'\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|\bimport\(': (('signin.mjs', 'routes.mjs'), 'asks for something'),
          r'window\.open|location\.(?:assign|replace|href)': (('signin.mjs',), 'opens another page'), r'BroadcastChannel': (('signin.mjs', 'back.mjs'), 'speaks with another window')}
 bad = []
 have = {str(p.relative_to(SITE)) for p in SITE.rglob('*') if p.is_file() or p.is_symlink()}
