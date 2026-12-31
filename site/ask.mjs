@@ -15,8 +15,8 @@ const alone = () => origin === OWN && parent !== window && parent === top && !ot
 const others = () => [...location.ancestorOrigins ?? []].some(o => o !== SEND)
 let port, n = 0
 const waiting = new Map(), text = x => typeof x === 'string', plain = x => !!x && typeof x === 'object' && !Array.isArray(x)
-/** Asks the page of Send for one tool. { came } or { no }; after eight seconds { no: 'late' }. */
-const ask = (call, leave) => new Promise(ok => { const id = ++n, end = r => { clearTimeout(t); waiting.delete(id); ok(r) }, t = setTimeout(() => end({ no: 'late' }), 8000); waiting.set(id, { call, end }); port.postMessage({ id, call, ...leave === true && { leave: true, pressed: true } }) })
+/** Asks the page of Send for one tool. pressed: a person pressed for exactly this; what a model asks for never says so. leave: they said that what is unsent may go. { came } or { no }; after eight seconds { no: 'late' }. */
+const ask = (call, pressed, leave) => new Promise(ok => { const id = ++n, end = r => { clearTimeout(t); waiting.delete(id); ok(r) }, t = setTimeout(() => end({ no: 'late' }), 8000); waiting.set(id, { call, end }); port.postMessage({ id, call, ...pressed === true && { pressed: true }, ...leave === true && { leave: true } }) })
 /** What Send says on the channel, in three forms; anything else is dropped. The text of a page: exactly the one that was asked for, and not too long (cl-1.security.semgrep, 30 December 2026). */
 function told({ data: m }) {
     if (!plain(m)) return
@@ -24,7 +24,7 @@ function told({ data: m }) {
     if (Number.isInteger(m.id)) { const w = waiting.get(m.id); if (w && (text(m.no) || w.call.name !== 'docs.page' && 'came' in m)) w.end(text(m.no) ? { no: m.no } : { came: m.came }); return }
     if (m.theme) document.documentElement.dataset.theme = m.theme === 'night' ? 'night' : 'day'
     if (m.hello === 1 && !document.body.firstElementChild && text(m.page) && Array.isArray(m.tools)) {
-        const lang = m.lang === 'pt' ? 'pt' : 'en', tools = m.tools.filter(t => plain(t) && /^[a-z]+\.[a-z]+$/.test(t.name) && text(t.about) && plain(t.input)); document.documentElement.lang = lang === 'pt' ? 'pt-PT' : 'en-GB'; panel({ lang, page: m.page, tools, ask, send: x => port.postMessage(x), alive: () => !!port && alone() })
+        const lang = m.lang === 'pt' ? 'pt' : 'en', tools = m.tools.filter(t => plain(t) && /^[a-z]+\.[a-z]+$/.test(t.name) && text(t.about) && (t.does === undefined || text(t.does)) && plain(t.input)); document.documentElement.lang = lang === 'pt' ? 'pt-PT' : 'en-GB'; panel({ lang, page: m.page, tools, ask, send: x => port.postMessage(x), alive: () => !!port && alone() })
     }
 }
 function hear(e) {
